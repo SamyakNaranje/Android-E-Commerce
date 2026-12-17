@@ -89,8 +89,7 @@ class _CustomerPageState extends State<CustomerPage>{
         final subtotal=_rows(data is Map?data['items']:null).fold<num>(0,(a,x)=>a+(x['subtotal_paise'] as num? ?? 0));
         if(v['fulfillment']=='delivery'&&(quote['serviceable']!=true||subtotal<(quote['minimum_order_paise'] as num? ?? 0)||quote['charge_paise'] is! num))throw Exception('Delivery unavailable or minimum order not met.');
         final fee=v['fulfillment']=='pickup'||((quote['free_delivery_above_paise'] as num? ?? 0)>0&&subtotal>=(quote['free_delivery_above_paise'] as num))?0:quote['charge_paise'] as num;
-        final fixed=coupon['fixed_discount_paise'] as num? ?? 0;
-        final discount=subtotal<(coupon['minimum_subtotal_paise'] as num? ?? 0)?0:fixed>0?min(subtotal,fixed):(subtotal*(coupon['percent'] as num? ?? 0)/100).floor();
+        final discount=coupon['discount_paise'] as num? ?? 0;
         final total=subtotal-discount+fee;
         if(!mounted)return;
         final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm order'),content:Text('Place order using ${v['method']} and ${v['fulfillment']}? Subtotal: ${_money(subtotal)}. Coupon discount: ${_money(discount)}. Delivery: ${_money(fee)}. Total: ${_money(total)}. Server recalculates at placement.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Place order'))]));
@@ -105,7 +104,7 @@ class _CustomerPageState extends State<CustomerPage>{
       pendingCheckout=null;checkoutKey=null;
       if(!mounted)return;
       await load();
-      if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Order #${result['id']} · ${_money(result['TotalPaise'])}')));open('Orders');}
+      if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Order #${result['id']} · ${_money(result['TotalPaise'])}')));Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>PaymentPage(api:api,id:result['id'].toString())));}
     }catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -154,7 +153,6 @@ class _CustomerPageState extends State<CustomerPage>{
           button('Invoice',()=>inspect('Invoice','/api/orders/${x['id']}/invoice?format=design')),
           button('Download invoice PDF',()async{try{await shareInvoice(api,x['id'] as int);}catch(e){if(mounted)setState(()=>error=e.toString());}}),
           button('Payment status',()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>PaymentPage(api:api,id:x['id'].toString())))),
-          button('Payment reference',()=>form('Payment reference','/api/orders/${x['id']}/payment/reference','POST',{'reference':''})),
           if(['pending','confirmed','packed'].contains(x['Status']))button('Cancel order',()async{
             final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Cancel order?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep order')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Cancel order'))]));
             if(yes==true&&mounted)await mutate('/api/orders/${x['id']}/cancel','POST');
@@ -165,7 +163,8 @@ class _CustomerPageState extends State<CustomerPage>{
         button('Mark all read',()=>mutate('/api/notifications/read','POST')),
         for(final x in list)ListTile(title:Text((x['message']??x['Message']??'Notification').toString()),subtitle:Text((x['created_at']??'').toString()),onTap:()=>mutate('/api/notifications/${x['id']}/read','POST')),
       ],
-      if(section=='Refunds'&&data!=null)Text(_display(data)),
+      if(section=='Refunds')for(final x in list)Card(child:ListTile(title:Text('Refund #${x['id']} · ${_money(x['AmountPaise'])}'),subtitle:Text('Status: ${x['Status']} · Reference: ${x['Reference']??''}'))),
+      if(section=='Refunds'&&!busy&&list.isEmpty)const Text('No refund records.'),
       if(!busy&&data!=null&&list.isEmpty&&section!='Account'&&section!='Refunds')const Text('No records.'),
     ]));
   }

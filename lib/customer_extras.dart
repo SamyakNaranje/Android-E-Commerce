@@ -43,37 +43,66 @@ class _ReviewPanelState extends State<ReviewPanel>{
     if(error!=null)Text(error!),
   ]);
 }
+Uri? validatedUpi(Map data,String orderId,DateTime now){
+ final p=data['payment'];
+ if(p is! Map||p['Method']!='upi'||p['Status']!='pending'||data['order_status']!='pending'||p['OrderID'].toString()!=orderId)return null;
+ final deadline=DateTime.tryParse(data['pay_by']?.toString()??'');
+ if(deadline==null||!now.isBefore(deadline))return null;
+ final u=Uri.tryParse(data['upi_uri']?.toString()??'');
+ if(u==null||u.scheme!='upi'||u.host!='pay'||u.userInfo.isNotEmpty||u.hasFragment||u.path.isNotEmpty||u.hasPort)return null;
+ final q=u.queryParameters;
+ if(u.queryParametersAll.values.any((v)=>v.length!=1))return null;
+ final amount=p['AmountPaise'];
+ if(amount is! int||amount<=0||q['am']!=(amount/100).toStringAsFixed(2)||q['cu']!='INR'||q['pa']!=data['upi_id']||!RegExp(r'^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$').hasMatch(q['pa']??'')||q['tn']!='Order $orderId')return null;
+ return u;
+}
+bool validReference(String s)=>s.length>=6&&s.length<=100&&RegExp(r'^[A-Z0-9-]+$').hasMatch(s);
 class PaymentPage extends StatefulWidget {
-  const PaymentPage({super.key,required this.api,required this.id});
-  final BeautyApi api;final String id;
-  @override State<PaymentPage> createState()=>_PaymentPageState();
+ const PaymentPage({super.key,required this.api,required this.id});
+ final BeautyApi api;final String id;
+ @override State<PaymentPage> createState()=>_PaymentPageState();
 }
 class _PaymentPageState extends State<PaymentPage> with WidgetsBindingObserver{
-  Timer? timer;Map data={};bool busy=false,active=true;String? error;
-  final reference=TextEditingController();
-  String get path=>'/api/orders/${widget.id}/payment';
-  String get status=>(data['payment']?['Status']??'').toString();
-  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);refresh();timer=Timer.periodic(const Duration(seconds:5),(_){if(active&&ModalRoute.of(context)?.isCurrent==true)refresh();});}
-  @override void didChangeAppLifecycleState(AppLifecycleState state){active=state==AppLifecycleState.resumed;if(active)refresh();}
-  @override void dispose(){timer?.cancel();WidgetsBinding.instance.removeObserver(this);reference.dispose();super.dispose();}
-  Future<void> refresh() async {if(busy||!mounted||['paid','cancelled'].contains(status))return;busy=true;try{final r=await widget.api.request(path) as Map;if(mounted)setState((){data=r;error=null;});}catch(e){if(mounted)setState(()=>error=e.toString());}finally{busy=false;}}
-  Future<void> submit() async {if(busy)return;busy=true;try{await widget.api.request('$path/reference',method:'POST',body:{'reference':reference.text.trim()});}catch(e){if(mounted)setState(()=>error=e.toString());return;}finally{busy=false;}await refresh();}
-  @override Widget build(BuildContext context){
-    final raw=data['upi_uri'];final uri=raw is String&&raw.startsWith('upi://pay?')?Uri.tryParse(raw):null;
-    return Scaffold(appBar:AppBar(title:Text('Payment · #${widget.id}')),body:ListView(padding:const EdgeInsets.all(20),children:[
-      Text(status=='paid'?'Payment received':status=='submitted'?'Verification pending':status=='cancelled'?'Payment window closed':'Awaiting server confirmation',style:const TextStyle(fontSize:22)),
-      if(data['payment'] is Map)Text('₹${((data['payment']['AmountPaise'] as num? ?? 0)/100).toStringAsFixed(2)}'),
-      if(uri!=null&&status!='paid'&&status!='cancelled')...[
-        Center(child:QrImageView(data:uri.toString(),size:220,backgroundColor:Colors.white)),
-        Text('UPI ID: ${data['upi_id']??''}'),
-        Text('Pay by: ${data['pay_by']??''}'),
-        FilledButton(onPressed:()async{try{if(!await launchUrl(uri,mode:LaunchMode.externalApplication))throw Exception('No UPI app available');}catch(e){if(mounted)setState(()=>error=e.toString());}},child:const Text('Open UPI app')),
-        TextField(controller:reference,maxLength:100,decoration:const InputDecoration(labelText:'UPI transaction ID / UTR')),
-        TextButton(onPressed:submit,child:const Text('Submit reference')),
-      ],
-      if(error!=null)Text(error!),
-      TextButton(onPressed:refresh,child:const Text('Check payment status')),
-      const Text('Only backend verification confirms payment.'),
-    ]));
-  }
+ Timer? timer;Map data={};bool busy=false,active=true,expiredSession=false,launching=false;String? error;
+ final reference=TextEditingController();
+ String get path=>'/api/orders/${widget.id}/payment';
+ Map get payment=>data['payment'] is Map?data['payment'] as Map:{};
+ String get status=>payment['Status']?.toString()??'';
+ bool get terminal=>['paid','cancelled','refunded'].contains(status)||data['order_status']=='cancelled';
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);refresh();timer=Timer.periodic(const Duration(seconds:1),(_){if(!mounted||!active||ModalRoute.of(context)?.isCurrent!=true)return;setState((){});if(DateTime.now().second%5==0&&!terminal&&!expiredSession)refresh();});}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){active=state==AppLifecycleState.resumed;if(active)refresh();}
+ @override void dispose(){timer?.cancel();WidgetsBinding.instance.removeObserver(this);reference.dispose();super.dispose();}
+ Future<void> refresh() async {if(busy||!mounted||expiredSession)return;setState(()=>busy=true);try{final r=await widget.api.request(path) as Map;if(mounted)setState((){data=r;error=null;});}catch(e){if(mounted)setState((){error=e.toString();if(e is ApiException&&e.status==401){expiredSession=true;data={};}});}finally{if(mounted)setState(()=>busy=false);}}
+ Future<void> submit() async {if(busy||expiredSession)return;final ref=reference.text.trim().toUpperCase();if(!validReference(ref)){setState(()=>error='Enter a valid 6–100 character UPI reference.');return;}if(validatedUpi(data,widget.id,DateTime.now())==null)return;setState(()=>busy=true);try{await widget.api.request('$path/reference',method:'POST',body:{'reference':ref});reference.clear();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}await refresh();}
+ Future<void> pay() async {if(launching||busy||expiredSession)return;setState(()=>launching=true);try{await refresh();if(!mounted)return;final uri=validatedUpi(data,widget.id,DateTime.now());if(error!=null||uri==null)throw Exception('Payment unavailable. Check current status.');if(!await launchUrl(uri,mode:LaunchMode.externalApplication))throw Exception('No UPI app available. Use QR on another device.');}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>launching=false);}}
+ @override Widget build(BuildContext context){
+ final now=DateTime.now(),uri=validatedUpi(data,widget.id,now);
+ final deadline=DateTime.tryParse(data['pay_by']?.toString()??'');
+ final remaining=deadline?.difference(now).inSeconds??0;
+ final receipt=payment['upi_transaction'];
+ final cod=payment['Method']=='cod';
+ return Scaffold(appBar:AppBar(title:Text('Payment · #${widget.id}')),body:ListView(padding:const EdgeInsets.all(20),children:[
+ if(busy)const LinearProgressIndicator(),
+ Text(status=='paid'?'Payment received':status=='submitted'?'Verification pending':terminal?'Payment window closed':cod?'Cash on delivery / pickup':remaining<=0&&deadline!=null?'Payment window expired':'Awaiting server confirmation',style:const TextStyle(fontSize:22)),
+ if(payment.isNotEmpty)Text('₹${((payment['AmountPaise'] as num? ?? 0)/100).toStringAsFixed(2)}',style:const TextStyle(fontSize:28)),
+ if(cod&&status!='paid')const Text('Pay the shop or delivery executive as applicable. No UPI transfer required.'),
+ if(data['payment_message']!=null)Text(data['payment_message'].toString()),
+ if(payment['Reference']?.toString().isNotEmpty==true)Text('Transaction reference: ${payment['Reference']}'),
+ if(receipt is Map)for(final k in ['verified_at','verification_source','payer_name','payer_upi_id','bank_name','upi_app'])if(receipt[k]?.toString().isNotEmpty==true)Text('${k.replaceAll('_',' ')}: ${receipt[k]}'),
+ if(uri!=null&&!expiredSession)...[
+ Center(child:QrImageView(data:uri.toString(),size:220,backgroundColor:Colors.white)),
+ Text('UPI ID: ${data['upi_id']}'),
+ Text('Time remaining: ${remaining~/60}:${(remaining%60).toString().padLeft(2,'0')}'),
+ FilledButton(onPressed:busy||launching?null:pay,child:const Text('Open UPI app')),
+ const Text('Already paid? Do not pay again. Submit your transaction reference for verification.'),
+ TextField(controller:reference,maxLength:100,decoration:const InputDecoration(labelText:'UPI transaction ID / UTR')),
+ TextButton(onPressed:busy?null:submit,child:const Text('Submit reference')),
+ ],
+ if(status=='submitted')const Text('Reference received. Wait for verification; do not pay again.'),
+ if((terminal&&status!='paid')||(deadline!=null&&remaining<=0&&status=='pending'))const Text('If you already paid, contact the shop with your order number and transaction reference.'),
+ if(error!=null)Text(error!),
+ if(!expiredSession)TextButton(onPressed:busy?null:refresh,child:const Text('Check payment status')),
+ const Text('Only backend verification confirms payment. Never share your UPI PIN with the shop.'),
+ ]));
+ }
 }

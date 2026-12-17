@@ -74,7 +74,7 @@ class _AdminModuleState extends State<AdminModule>{
  btn('Assign executive',()=>form('Assign executive','/api/admin/orders/$id/delivery-executive','PUT',{'executive_id':''},ints:['executive_id'])),
  btn('Cash status',()=>form('Cash status','/api/admin/orders/$id/cash-payment','PUT',{'status':''})),
  ],
- if(title=='Payments'||title=='Orders')btn('Verify payment',()=>form('Verify against bank receipt','/api/admin/orders/$order/payment/verify','POST',{'decision':'','note':'','reference':'','payer_name':'','payer_upi_id':'','bank_name':'','upi_app':''})),
+ if(title=='Payments'&&r['Method']=='upi'&&['pending','submitted'].contains(r['Status']))btn('Verify payment',()=>form('Verify against bank receipt','/api/admin/orders/$order/payment/verify','POST',{'decision':'','note':'','reference':'','payer_name':'','payer_upi_id':'','bank_name':'','upi_app':''})),
  if(title=='Customers')...[
  btn('Photo',()=>showCustomerPhoto(context,api,id.toString())),
  btn(r['active']==true?'Block':'Unblock',()=>change('/api/admin/customers/$id','PUT',{'active':r['active']!=true})),
