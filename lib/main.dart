@@ -3,6 +3,7 @@ import 'api.dart';
 import 'storefront.dart';
 import 'customer.dart';
 import 'guest_cart.dart';
+import 'admin.dart';
 
 void main() => runApp(const BeautyHub());
 const berry = Color(0xff762941);
@@ -72,55 +73,7 @@ class _LoginPageState extends State<LoginPage> {
       if(values==null||!mounted)return;
       final link=Uri.parse(values['reset_link'].toString());
       final token=link.queryParameters['token']??'';
-      if(link.origin!=origin.origin||!RegExp(r'^[a-fA-F0-9]{64}
-    setState(() => busy = true);
-    try { await api?.logout(); } catch (_) {}
-    if (mounted) setState(() { user = null; busy = false; });
-  }
-  @override
-  void dispose() { server.dispose(); identifier.dispose(); password.dispose(); api?.close(); super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) {
-    final role = user?['role']?.toString();
-    if (guest && api != null) return Storefront(api:api!,guest:true,onAccount:()async{setState(()=>guest=false);});
-    if (role == 'customer' && api != null) {
-      return Storefront(api: api!, onAccount: signOut);
-    }
-    return Scaffold(appBar: AppBar(title: const Text('Beauty Hub'), backgroundColor: blush),
-      body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (user == null) ...[
-              const Text('Welcome to', textAlign: TextAlign.center),
-              const Text('Beauty Hub', textAlign: TextAlign.center, style: TextStyle(fontSize: 38, color: berry, fontFamily: 'serif')),
-              const SizedBox(height: 24),
-              TextField(controller: server, enabled: !busy, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'HTTPS server address')),
-              const SizedBox(height: 12),
-              TextField(controller: identifier, enabled: !busy, decoration: const InputDecoration(labelText: 'Email, mobile number or staff username')),
-              const SizedBox(height: 12),
-              TextField(controller: password, enabled: !busy, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
-              const SizedBox(height: 16),
-              if (error != null) Text(error!, style: const TextStyle(color: berry)),
-              FilledButton(onPressed: busy ? null : signIn, child: Text(busy ? 'Connecting…' : 'Log in')),
-              TextButton(onPressed:busy?null:(){try{api?.close();api=BeautyApi(Uri.parse(server.text.trim()));setState(()=>guest=true);}catch(e){setState(()=>error=e.toString());}},child:const Text('Browse as guest')),
-              TextButton(onPressed:busy?null:()=>authForm(true),child:const Text('Create an account')),
-              TextButton(onPressed:busy?null:()=>authForm(false),child:const Text('Forgot password?')),
-              TextButton(onPressed:busy?null:resetFromLink,child:const Text('Use received reset link')),
-            ] else ...[
-              Text('Welcome, ${user?['name'] ?? ''}', style: const TextStyle(fontSize: 26, color: berry)),
-              Text(switch (role) {'admin' => 'Admin dashboard', 'delivery_executive' => 'Delivery executive dashboard', 'customer' => 'Customer dashboard', _ => 'Account'}),
-              const Text('Module screens will be implemented in subsequent phases.'),
-              OutlinedButton(onPressed: busy ? null : signOut, child: const Text('Log out')),
-            ],
-          ],
-        )),
-      ))),
-    );
-  }
-}
-).hasMatch(token))throw Exception('Invalid reset link for this server.');
+      if(link.origin!=origin.origin||token.length!=64||!RegExp(r'^[a-fA-F0-9]+$').hasMatch(token))throw Exception('Invalid reset link for this server.');
       final resetApi=BeautyApi(origin);
       try{await resetApi.request('/api/auth/password/reset',method:'POST',body:{'token':token,'password':values['new_password']});}finally{resetApi.close();}
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Password reset. Log in again.')));
@@ -137,6 +90,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final role = user?['role']?.toString();
+    if (role == 'admin' && api != null) return AdminHome(api:api!,onLogout:signOut);
     if (role == 'customer' && api != null) {
       return Storefront(api: api!, onAccount: signOut);
     }
