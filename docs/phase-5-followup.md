@@ -1,0 +1,2 @@
+# Customer follow-up
+Added review UI, JPEG photo selection/upload, authenticated invoice PDF sharing, UPI QR/intent and five-second foreground polling, advanced filter inputs, delivery quote and coupon/subtotal display. Not production ready: guest cart/merge, cart animations, persistent checkout retry, exact delivery quote validation and final total confirmation, reset deep links, full UI parity and live tests remain pending. CI was still installing Flutter at inspection; no completed build logs available. Original web repository unchanged.

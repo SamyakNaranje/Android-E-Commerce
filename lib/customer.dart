@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'customer_extras.dart';
 
 String _money(dynamic v)=>'₹'+((v is num?v:0)/100).toStringAsFixed(2);
 List<Map<String,dynamic>> _rows(dynamic v)=>v is List?v.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList():[];
@@ -74,9 +75,15 @@ class _CustomerPageState extends State<CustomerPage>{
         final addressId=int.tryParse(v['address_id'].toString());
         if(v['fulfillment']=='delivery'&&!addresses.any((a)=>a['id']==addressId))throw Exception('Choose a saved address ID from Addresses.');
         if(v['method']=='upi'&&options['upi_available']!=true)throw Exception('UPI unavailable.');
-        if(v['coupon'].toString().trim().isNotEmpty)await api.request('/api/checkout/coupon',method:'POST',body:{'code':v['coupon']});
+                final coupon=v['coupon'].toString().trim().isNotEmpty?await api.request('/api/checkout/coupon',method:'POST',body:{'code':v['coupon']}) as Map:{};
+        Map quote={};
+        if(v['fulfillment']=='delivery'){
+          final a=addresses.firstWhere((a)=>a['id']==addressId);
+          quote=await api.request('/api/delivery/${Uri.encodeComponent(a['PostalCode'].toString())}?${Uri(queryParameters:{'city':a['City'].toString()}).query}') as Map;
+        }
+        final subtotal=_rows(data is Map?data['items']:null).fold<num>(0,(a,x)=>a+(x['subtotal_paise'] as num? ?? 0));
         if(!mounted)return;
-        final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm order'),content:Text('Place order using ${v['method']} and ${v['fulfillment']}? Final price and availability are calculated by the server.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Place order'))]));
+        final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm order'),content:Text('Place order using ${v['method']} and ${v['fulfillment']}? Subtotal: ${_money(subtotal)}. Coupon discount: ${_money(coupon['discount_paise'])}. Delivery quote: ${_display(quote)}. Final price and availability are calculated by the server.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Place order'))]));
         if(confirm!=true||!mounted)return;
         final random=Random.secure();
         checkoutKey=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
@@ -101,6 +108,7 @@ class _CustomerPageState extends State<CustomerPage>{
         Text((data['name']??'').toString(),style:const TextStyle(fontSize:24)),
         Text((data['email']??data['phone']??'').toString()),
         button('Edit profile',()=>form('Edit profile','/api/auth/profile','PUT',{'name':(data['name']??'').toString(),'phone':(data['phone']??'').toString(),'customer_type':(data['customer_type']??'retail').toString(),'profile_avatar':(data['profile_avatar']??'').toString()})),
+        button('Upload profile photo',()async{try{await uploadPhoto(api,data as Map);await load();}catch(e){if(mounted)setState(()=>error=e.toString());}}),
         button('Change password',()=>form('Change password','/api/auth/password','PUT',{'current_password':'','new_password':''})),
         for(final s in ['Addresses','Orders','Notifications','Refunds','Wishlist','Cart']) ListTile(title:Text(s),trailing:const Icon(Icons.chevron_right),onTap:()=>open(s)),
       ],
@@ -132,7 +140,8 @@ class _CustomerPageState extends State<CustomerPage>{
           button('Details',()=>inspect('Order details','/api/orders/${x['id']}')),
           button('Shipment',()=>inspect('Shipment','/api/orders/${x['id']}/shipment')),
           button('Invoice',()=>inspect('Invoice','/api/orders/${x['id']}/invoice?format=design')),
-          button('Payment status',()=>inspect('Payment status','/api/orders/${x['id']}/payment')),
+          button('Download invoice PDF',()async{try{await shareInvoice(api,x['id'] as int);}catch(e){if(mounted)setState(()=>error=e.toString());}}),
+          button('Payment status',()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>PaymentPage(api:api,id:x['id'].toString())))),
           button('Payment reference',()=>form('Payment reference','/api/orders/${x['id']}/payment/reference','POST',{'reference':''})),
           if(['pending','confirmed','packed'].contains(x['Status']))button('Cancel order',()async{
             final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Cancel order?'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep order')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Cancel order'))]));

@@ -46,6 +46,18 @@ class BeautyApi {
     return data;
   }
 
+  Future<List<int>> invoicePdf(int id) async {
+    final req = http.Request('GET',origin.resolve('/api/orders/$id/invoice'))..followRedirects=false;
+    req.headers.addAll({
+      'Accept':'application/pdf', 'Origin':origin.origin,
+      if(_session!=null)'Cookie':'session=$_session',
+    });
+    final response=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:20))).timeout(const Duration(seconds:20));
+    if(response.statusCode!=200 || !(response.headers['content-type']??'').startsWith('application/pdf')) {
+      throw const ApiException(400,'Invoice PDF unavailable');
+    }
+    return response.bodyBytes;
+  }
   Future<Map<String, dynamic>> login(String identifier, String password) async {
     await request('/api/auth/login', method: 'POST', body: {'email': identifier, 'password': password});
     return Map<String, dynamic>.from(await request('/api/auth/me') as Map);

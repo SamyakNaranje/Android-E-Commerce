@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'customer.dart';
+import 'customer_extras.dart';
 
 const _berry = Color(0xff762941);
 const _paper = Color(0xfffffbf9);
@@ -21,6 +22,7 @@ class _StorefrontState extends State<Storefront> {
   final search = TextEditingController();
   List<Map<String,dynamic>> products=[], categories=[], previews=[];
   String category='', sort='newest';
+  Map<String,String> filters={};
   int page=1,total=0, generation=0;
   bool loading=true;
   String? error;
@@ -38,7 +40,7 @@ class _StorefrontState extends State<Storefront> {
     final ticket=++generation;
     setState((){loading=true;error=null;});
     try {
-      final query=Uri(queryParameters:{'page':'$next','page_size':'12','search':search.text.trim(),'sort':sort,if(category.isNotEmpty)'category_id':category}).query;
+      final query=Uri(queryParameters:{'page':'$next','page_size':'12','search':search.text.trim(),'sort':sort,...filters,if(category.isNotEmpty)'category_id':category}).query;
       final data=await widget.api.request('/api/products?$query') as Map;
       if(!mounted||ticket!=generation)return;
       setState((){products=rows(data['items']);total=(data['total'] as num?)?.toInt()??0;page=next;loading=false;});
@@ -68,6 +70,7 @@ class _StorefrontState extends State<Storefront> {
         Text((product['description']??'').toString()),
         Text('Brand: ${product['brand']??''}'),
         Text('SKU: ${product['sku']??''}'),
+        ReviewPanel(api:widget.api,id:p['id'].toString()),
       ]))));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
@@ -119,6 +122,7 @@ class _StorefrontState extends State<Storefront> {
       ])))),
     ])),
     heading('Shop the collection'),
+    OutlinedButton.icon(onPressed:() async {final v=await editFields(context,'Advanced filters',{'brand':filters['brand']??'','min_rating':filters['min_rating']??'','in_stock':filters['in_stock']??'','min_price_rupees':'','max_price_rupees':''});if(v==null||!mounted)return;final lo=double.tryParse(v['min_price_rupees'].toString()),hi=double.tryParse(v['max_price_rupees'].toString());if((lo!=null&&(!lo.isFinite||lo<0))||(hi!=null&&(!hi.isFinite||hi<0))||(lo!=null&&hi!=null&&lo>hi)){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Invalid price range')));return;}filters={for(final k in ['brand','min_rating','in_stock'])if(v[k].toString().isNotEmpty)k:v[k].toString(),if(lo!=null)'min_price':(lo*100).round().toString(),if(hi!=null)'max_price':(hi*100).round().toString()};refresh();},icon:const Icon(Icons.tune),label:const Text('Filters')),
     Wrap(spacing:8,children:[ActionChip(label:const Text('All products'),onPressed:(){category='';refresh();}),DropdownButton<String>(value:sort,items:const [DropdownMenuItem(value:'newest',child:Text('Newest')),DropdownMenuItem(value:'price_asc',child:Text('Price: low to high')),DropdownMenuItem(value:'price_desc',child:Text('Price: high to low')),DropdownMenuItem(value:'rating',child:Text('Highest rated')),DropdownMenuItem(value:'popularity',child:Text('Popularity')),DropdownMenuItem(value:'name',child:Text('Name A–Z'))],onChanged:(v){if(v!=null){sort=v;refresh();}})]),
     if(loading)const Center(child:CircularProgressIndicator()) else if(error!=null)Column(children:[Text(error!),TextButton(onPressed:()=>refresh(),child:const Text('Retry'))]) else ...[
       Text('$total products'),
