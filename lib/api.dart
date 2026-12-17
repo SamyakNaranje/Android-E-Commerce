@@ -46,6 +46,15 @@ class BeautyApi {
     return data;
   }
 
+  Future<List<int>> adminCsv(String report,{int days=30}) async {
+    if(!['sales','orders'].contains(report))throw ArgumentError('Invalid report');
+    final uri=origin.resolve('/api/admin/reports/$report.csv').replace(queryParameters:report=='sales'?{'days':'$days'}:null);
+    final req=http.Request('GET',uri)..followRedirects=false;
+    req.headers.addAll({'Accept':'text/csv','Origin':origin.origin,if(_session!=null)'Cookie':'session=$_session'});
+    final response=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:20))).timeout(const Duration(seconds:20));
+    if(response.statusCode!=200||!(response.headers['content-type']??'').startsWith('text/csv'))throw const ApiException(400,'CSV export unavailable');
+    return response.bodyBytes;
+  }
   Future<List<int>> invoicePdf(int id) async {
     final req = http.Request('GET',origin.resolve('/api/orders/$id/invoice'))..followRedirects=false;
     req.headers.addAll({
