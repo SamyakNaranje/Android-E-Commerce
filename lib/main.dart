@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'storefront.dart';
 
 void main() => runApp(const BeautyHub());
 const berry = Color(0xff762941);
@@ -58,6 +59,9 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final role = user?['role']?.toString();
+    if (role == 'customer' && api != null) {
+      return Storefront(api: api!, onAccount: signOut);
+    }
     return Scaffold(appBar: AppBar(title: const Text('Beauty Hub'), backgroundColor: blush),
       body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
