@@ -1,0 +1,2 @@
+# Offline coding pass
+Aligned customer checkout with server cart availability and pickup contact validation; customer order pagination and server-provided cancellation/invoice flags; product gallery and add-to-cart from detail; report/category list truncation corrected. Live API, payment, device and security verification remain release gates. No changes to web repository or schema.

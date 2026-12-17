@@ -74,6 +74,8 @@ class _StorefrontState extends State<Storefront> {
         Text((product['description']??'').toString()),
         Text('Brand: ${product['brand']??''}'),
         Text('SKU: ${product['sku']??''}'),
+        if(images.length>1)SizedBox(height:85,child:ListView(scrollDirection:Axis.horizontal,children:[for(final image in images)Padding(padding:const EdgeInsets.all(4),child:SizedBox(width:80,child:photo(image['URL'])))])),
+        FilledButton(onPressed:data['available']==true?()=>addProduct(p):null,child:const Text('Add to cart')),
         if(!widget.guest)ReviewPanel(api:widget.api,id:p['id'].toString()),
       ]))));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}

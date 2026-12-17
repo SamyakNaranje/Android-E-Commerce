@@ -88,7 +88,7 @@ class _AdminModuleState extends State<AdminModule>{
  ];
  }
  @override Widget build(BuildContext context){
- final raw=data is Map?data['items']:data;final all=raw is List?raw.whereType<Map>().toList():<Map>[];final rows=all.take(10).toList();
+ final raw=data is Map?data['items']:data;final all=raw is List?raw.whereType<Map>().toList():<Map>[];final rows=title=='Categories'||title.startsWith('Sales')||title=='Profit margins'||title=='Best sellers'?all:all.take(10).toList();
  return Scaffold(appBar:AppBar(title:Text(title),actions:[IconButton(onPressed:busy?null:load,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(12),children:[
  if(busy)const LinearProgressIndicator(),if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
  if(widget.endpoint.isNotEmpty)TextField(controller:search,onSubmitted:(_){page=1;load();},decoration:const InputDecoration(labelText:'Search')),
@@ -107,7 +107,7 @@ class _AdminModuleState extends State<AdminModule>{
  if(title=='Delivery executives'||title=='Administrators')btn('Create account',()=>form('Staff account',title=='Administrators'?'/api/admin/administrators':'/api/admin/delivery-executives','POST',{'name':'','username':'','email':'','password':''})),
  for(final r in rows)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((r['name']??r['Name']??r['Code']??r['id']??r['ID']??'Record').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),Text(display(r)),Wrap(children:actions(r))]))),
  if(data!=null&&raw is! List)Text(display(data)),
- if((data is Map&&data['total'] is num)||all.length>10||page>1)Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[btn('Previous',(){if(page>1){page--;load();}}),Text('Page $page'),btn('Next',(){if((data is Map&&data['total'] is num)?page*10<(data['total'] as num):all.length>10){page++;load();}})]),
+ if(title!='Categories'&&title!='Sales report'&&title!='Profit margins'&&title!='Best sellers'&&((data is Map&&data['total'] is num)||all.length>10||page>1))Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[btn('Previous',(){if(page>1){page--;load();}}),Text('Page $page'),btn('Next',(){if((data is Map&&data['total'] is num)?page*10<(data['total'] as num):all.length>10){page++;load();}})]),
  ]));
  }
 }
