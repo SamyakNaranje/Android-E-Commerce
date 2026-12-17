@@ -1,0 +1,1 @@
+Guest browsing, secure local cart per server, absolute quantity merge with persisted target per account, and reduced-motion-aware cart icon pulse added. Concurrent server cart changes during retry may overwrite quantity; live integration and build verification pending. Original web repository unchanged.

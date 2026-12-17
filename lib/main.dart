@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'storefront.dart';
 import 'customer.dart';
+import 'guest_cart.dart';
 
 void main() => runApp(const BeautyHub());
 const berry = Color(0xff762941);
@@ -32,6 +33,7 @@ class _LoginPageState extends State<LoginPage> {
   final identifier = TextEditingController();
   final password = TextEditingController();
   bool busy = false;
+  bool guest = false;
   String? error;
   BeautyApi? api;
   Map<String, dynamic>? user;
@@ -43,8 +45,10 @@ class _LoginPageState extends State<LoginPage> {
       api = BeautyApi(Uri.parse(server.text.trim()));
       final result = await api!.login(identifier.text.trim(), password.text);
       if (!mounted) return;
+      if(result['role']=='customer') await GuestCart(api!).merge(result['id'].toString());
+      if(!mounted)return;
       password.clear();
-      setState(() => user = result);
+      setState(() {user = result;guest=false;});
     } catch (e) {
       if (mounted) setState(() => error = e is ApiException ? e.message : 'Unable to connect. Check the HTTPS server address.');
     } finally { if (mounted) setState(() => busy = false); }
@@ -79,6 +83,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final role = user?['role']?.toString();
+    if (guest && api != null) return Storefront(api:api!,guest:true,onAccount:()async{setState(()=>guest=false);});
     if (role == 'customer' && api != null) {
       return Storefront(api: api!, onAccount: signOut);
     }
@@ -99,6 +104,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 16),
               if (error != null) Text(error!, style: const TextStyle(color: berry)),
               FilledButton(onPressed: busy ? null : signIn, child: Text(busy ? 'Connecting…' : 'Log in')),
+              TextButton(onPressed:busy?null:(){try{api?.close();api=BeautyApi(Uri.parse(server.text.trim()));setState(()=>guest=true);}catch(e){setState(()=>error=e.toString());}},child:const Text('Browse as guest')),
               TextButton(onPressed:busy?null:()=>authForm(true),child:const Text('Create an account')),
               TextButton(onPressed:busy?null:()=>authForm(false),child:const Text('Forgot password?')),
               TextButton(onPressed:busy?null:resetFromLink,child:const Text('Use received reset link')),

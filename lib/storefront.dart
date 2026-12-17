@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'customer.dart';
 import 'customer_extras.dart';
+import 'guest_cart.dart';
 
 const _berry = Color(0xff762941);
 const _paper = Color(0xfffffbf9);
@@ -12,7 +13,8 @@ String money(dynamic value) => '₹'+((value is num ? value : 0)/100).toStringAs
 List<Map<String,dynamic>> rows(dynamic value) => value is List ? value.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList() : [];
 
 class Storefront extends StatefulWidget {
-  const Storefront({super.key, required this.api, required this.onAccount});
+  const Storefront({super.key, required this.api, required this.onAccount,this.guest=false});
+  final bool guest;
   final BeautyApi api;
   final Future<void> Function() onAccount;
   @override
@@ -26,6 +28,8 @@ class _StorefrontState extends State<Storefront> {
   int page=1,total=0, generation=0;
   bool loading=true;
   String? error;
+  int cartPulse=0;
+  bool adding=false;
   @override
   void initState(){super.initState(); loadCategories(); refresh();}
   @override
@@ -70,7 +74,7 @@ class _StorefrontState extends State<Storefront> {
         Text((product['description']??'').toString()),
         Text('Brand: ${product['brand']??''}'),
         Text('SKU: ${product['sku']??''}'),
-        ReviewPanel(api:widget.api,id:p['id'].toString()),
+        if(!widget.guest)ReviewPanel(api:widget.api,id:p['id'].toString()),
       ]))));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
@@ -80,7 +84,18 @@ class _StorefrontState extends State<Storefront> {
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
   void openSection(String section){
+    if(widget.guest){if(section=='Cart'){Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>GuestCartPage(cart:GuestCart(widget.api),onLogin:()async{Navigator.pop(context);await widget.onAccount();})));}else{widget.onAccount();}return;}
     Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>CustomerPage(api:widget.api,section:section)));
+  }
+  Future<void> addProduct(Map<String,dynamic> p) async {
+    if(adding)return;
+    adding=true;
+    try{
+      if(widget.guest){await GuestCart(widget.api).add(p);}
+      else{await widget.api.request('/api/cart/${p['id']}/increment',method:'POST',body:{'quantity':1});}
+      if(mounted){setState(()=>cartPulse++);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Added to cart')));}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{adding=false;}
   }
   Widget heading(String s)=>Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(s,style:const TextStyle(fontFamily:'serif',fontSize:26,color:_berry)));
   Widget card(Map<String,dynamic> p)=>Card(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:const BorderSide(color:_line)),child:InkWell(onTap:()=>details(p),child:Padding(padding:const EdgeInsets.all(9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -94,12 +109,12 @@ class _StorefrontState extends State<Storefront> {
     ],
     Text(p['available']==true?'In stock':'Out of stock',style:const TextStyle(fontSize:11)),
         Row(children:[
-      Expanded(child:TextButton(onPressed:p['available']==true?()=>action('/api/cart/${p['id']}/increment','POST',{'quantity':1}):null,child:const Text('Add to cart'))),
-      IconButton(onPressed:()=>action('/api/wishlist/${p['id']}','PUT'),icon:const Icon(Icons.favorite_border),tooltip:'Save to wishlist'),
+      Expanded(child:TextButton(onPressed:p['available']==true?()=>addProduct(p):null,child:const Text('Add to cart'))),
+      IconButton(onPressed:()=>widget.guest?openSection('Account'):action('/api/wishlist/${p['id']}','PUT'),icon:const Icon(Icons.favorite_border),tooltip:'Save to wishlist'),
     ]),
   ]))));
   @override
-  Widget build(BuildContext context)=>Scaffold(backgroundColor:_paper,appBar:AppBar(backgroundColor:const Color(0xfff6c9d8),title:const Text('Beauty Hub',style:TextStyle(fontFamily:'serif',color:_berry)),actions:[IconButton(onPressed:widget.onAccount,icon:const Icon(Icons.logout),tooltip:'Log out')]),bottomNavigationBar:NavigationBar(selectedIndex:0,onDestinationSelected:(i){if(i>0)openSection(['Shop','Cart','Wishlist','Account'][i]);},destinations:const [NavigationDestination(icon:Icon(Icons.storefront),label:'Shop'),NavigationDestination(icon:Icon(Icons.shopping_bag_outlined),label:'Cart'),NavigationDestination(icon:Icon(Icons.favorite_border),label:'Wishlist'),NavigationDestination(icon:Icon(Icons.person_outline),label:'Account')]),body:RefreshIndicator(onRefresh:()=>refresh(),child:ListView(padding:const EdgeInsets.all(12),children:[
+  Widget build(BuildContext context)=>Scaffold(backgroundColor:_paper,appBar:AppBar(backgroundColor:const Color(0xfff6c9d8),title:const Text('Beauty Hub',style:TextStyle(fontFamily:'serif',color:_berry)),actions:[IconButton(onPressed:widget.onAccount,icon:const Icon(Icons.logout),tooltip:'Log out')]),bottomNavigationBar:NavigationBar(selectedIndex:0,onDestinationSelected:(i){if(i>0)openSection(['Shop','Cart','Wishlist','Account'][i]);},destinations:[const NavigationDestination(icon:Icon(Icons.storefront),label:'Shop'),NavigationDestination(icon:TweenAnimationBuilder<double>(key:ValueKey(cartPulse),tween:Tween(begin:cartPulse==0?1:1.35,end:1),duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(milliseconds:350),builder:(_,scale,child)=>Transform.scale(scale:scale,child:child),child:const Icon(Icons.shopping_bag_outlined)),label:'Cart'),const NavigationDestination(icon:Icon(Icons.favorite_border),label:'Wishlist'),const NavigationDestination(icon:Icon(Icons.person_outline),label:'Account')]),body:RefreshIndicator(onRefresh:()=>refresh(),child:ListView(padding:const EdgeInsets.all(12),children:[
     const Text('Beauty is personal. Confidence makes it yours.',textAlign:TextAlign.center,style:TextStyle(color:_berry,fontSize:12)),
     const SizedBox(height:10),
     TextField(controller:search,maxLength:200,textInputAction:TextInputAction.search,onSubmitted:(_)=>refresh(),decoration:InputDecoration(hintText:'Search Beauty Hub',counterText:'',suffixIcon:IconButton(onPressed:()=>refresh(),icon:const Icon(Icons.search)))),
