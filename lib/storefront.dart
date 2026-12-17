@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'customer.dart';
 
 const _berry = Color(0xff762941);
 const _paper = Color(0xfffffbf9);
@@ -70,6 +71,14 @@ class _StorefrontState extends State<Storefront> {
       ]))));
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> action(String path,String method,[Map<String,dynamic>? body]) async {
+    try {await widget.api.request(path,method:method,body:body);
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Updated successfully')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+  void openSection(String section){
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>CustomerPage(api:widget.api,section:section)));
+  }
   Widget heading(String s)=>Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(s,style:const TextStyle(fontFamily:'serif',fontSize:26,color:_berry)));
   Widget card(Map<String,dynamic> p)=>Card(color:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12),side:const BorderSide(color:_line)),child:InkWell(onTap:()=>details(p),child:Padding(padding:const EdgeInsets.all(9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Expanded(child:SizedBox(width:double.infinity,child:photo(p['image']))),
@@ -81,10 +90,13 @@ class _StorefrontState extends State<Storefront> {
       Text('Save '+money((p['mrp_paise'] as num)-(p['price_paise'] as num)),style:const TextStyle(fontSize:11)),
     ],
     Text(p['available']==true?'In stock':'Out of stock',style:const TextStyle(fontSize:11)),
-    TextButton(onPressed:()=>details(p),child:const Text('Details')),
+        Row(children:[
+      Expanded(child:TextButton(onPressed:p['available']==true?()=>action('/api/cart/${p['id']}/increment','POST',{'quantity':1}):null,child:const Text('Add to cart'))),
+      IconButton(onPressed:()=>action('/api/wishlist/${p['id']}','PUT'),icon:const Icon(Icons.favorite_border),tooltip:'Save to wishlist'),
+    ]),
   ]))));
   @override
-  Widget build(BuildContext context)=>Scaffold(backgroundColor:_paper,appBar:AppBar(backgroundColor:const Color(0xfff6c9d8),title:const Text('Beauty Hub',style:TextStyle(fontFamily:'serif',color:_berry)),actions:[IconButton(onPressed:widget.onAccount,icon:const Icon(Icons.logout),tooltip:'Log out')]),body:RefreshIndicator(onRefresh:()=>refresh(),child:ListView(padding:const EdgeInsets.all(12),children:[
+  Widget build(BuildContext context)=>Scaffold(backgroundColor:_paper,appBar:AppBar(backgroundColor:const Color(0xfff6c9d8),title:const Text('Beauty Hub',style:TextStyle(fontFamily:'serif',color:_berry)),actions:[IconButton(onPressed:widget.onAccount,icon:const Icon(Icons.logout),tooltip:'Log out')]),bottomNavigationBar:NavigationBar(selectedIndex:0,onDestinationSelected:(i){if(i>0)openSection(['Shop','Cart','Wishlist','Account'][i]);},destinations:const [NavigationDestination(icon:Icon(Icons.storefront),label:'Shop'),NavigationDestination(icon:Icon(Icons.shopping_bag_outlined),label:'Cart'),NavigationDestination(icon:Icon(Icons.favorite_border),label:'Wishlist'),NavigationDestination(icon:Icon(Icons.person_outline),label:'Account')]),body:RefreshIndicator(onRefresh:()=>refresh(),child:ListView(padding:const EdgeInsets.all(12),children:[
     const Text('Beauty is personal. Confidence makes it yours.',textAlign:TextAlign.center,style:TextStyle(color:_berry,fontSize:12)),
     const SizedBox(height:10),
     TextField(controller:search,maxLength:200,textInputAction:TextInputAction.search,onSubmitted:(_)=>refresh(),decoration:InputDecoration(hintText:'Search Beauty Hub',counterText:'',suffixIcon:IconButton(onPressed:()=>refresh(),icon:const Icon(Icons.search)))),
@@ -111,7 +123,7 @@ class _StorefrontState extends State<Storefront> {
     if(loading)const Center(child:CircularProgressIndicator()) else if(error!=null)Column(children:[Text(error!),TextButton(onPressed:()=>refresh(),child:const Text('Retry'))]) else ...[
       Text('$total products'),
       if(products.isEmpty)const Text('No products match. Try another search or category.'),
-      GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:products.length,gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,mainAxisExtent:280,crossAxisSpacing:6,mainAxisSpacing:6),itemBuilder:(_,i)=>card(products[i])),
+      GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:products.length,gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,mainAxisExtent:310,crossAxisSpacing:6,mainAxisSpacing:6),itemBuilder:(_,i)=>card(products[i])),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[TextButton(onPressed:page>1?()=>refresh(page-1):null,child:const Text('Previous')),Text('Page $page'),TextButton(onPressed:page*12<total?()=>refresh(page+1):null,child:const Text('Next'))]),
     ],
     const Center(child:Text('Beauty Hub · Wardha, Maharashtra')),

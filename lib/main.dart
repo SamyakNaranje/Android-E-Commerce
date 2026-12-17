@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'storefront.dart';
+import 'customer.dart';
 
 void main() => runApp(const BeautyHub());
 const berry = Color(0xff762941);
@@ -48,6 +49,18 @@ class _LoginPageState extends State<LoginPage> {
       if (mounted) setState(() => error = e is ApiException ? e.message : 'Unable to connect. Check the HTTPS server address.');
     } finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> authForm(bool register) async {
+    try {
+      api?.close();
+      api = BeautyApi(Uri.parse(server.text.trim()));
+      if (!mounted) return;
+      final values = await editFields(context, register ? 'Create account' : 'Reset password',
+        register ? {'name':'','email':'','phone':'','password':'','customer_type':'retail','profile_avatar':''} : {'identifier':''});
+      if(values == null || !mounted) return;
+      await api!.request(register ? '/api/auth/register' : '/api/auth/password/request',method:'POST',body:values);
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(register?'Account created. Please log in.':'If eligible, a reset link will be sent.')));
+    } catch(e) { if(mounted)setState(()=>error=e.toString()); }
+  }
   Future<void> signOut() async {
     setState(() => busy = true);
     try { await api?.logout(); } catch (_) {}
@@ -79,6 +92,8 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 16),
               if (error != null) Text(error!, style: const TextStyle(color: berry)),
               FilledButton(onPressed: busy ? null : signIn, child: Text(busy ? 'Connecting…' : 'Log in')),
+              TextButton(onPressed:busy?null:()=>authForm(true),child:const Text('Create an account')),
+              TextButton(onPressed:busy?null:()=>authForm(false),child:const Text('Forgot password?')),
             ] else ...[
               Text('Welcome, ${user?['name'] ?? ''}', style: const TextStyle(fontSize: 26, color: berry)),
               Text(switch (role) {'admin' => 'Admin dashboard', 'delivery_executive' => 'Delivery executive dashboard', 'customer' => 'Customer dashboard', _ => 'Account'}),
