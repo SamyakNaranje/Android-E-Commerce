@@ -25,6 +25,8 @@ jobs:
           s = s.replace('android:label="beauty_hub"', 'android:label="Beauty Hub"')
           p.write_text(s)
           PY
+      - name: Remove generated sample test and use project analysis settings
+        run: rm -f test/widget_test.dart analysis_options.yaml
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

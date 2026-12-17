@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'api.dart';
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'customer_extras.dart';
 
 String _money(dynamic v)=>'₹'+((v is num?v:0)/100).toStringAsFixed(2);
@@ -25,6 +27,8 @@ class _CustomerPageState extends State<CustomerPage>{
   bool busy=false;
   String? error;
   String? checkoutKey;
+  final storage=const FlutterSecureStorage();
+  String? retrySlot;
   Map<String,dynamic>? pendingCheckout;
   String get section=>widget.section;
   BeautyApi get api=>widget.api;
@@ -34,7 +38,7 @@ class _CustomerPageState extends State<CustomerPage>{
   Future<void> load() async {
     if(!mounted)return;
     setState((){busy=true;error=null;});
-    try{final result=await api.request(paths[section]!);if(mounted)setState(()=>data=result);}
+    try{final result=await api.request(paths[section]!);if(section=='Cart'){final me=await api.request('/api/auth/me') as Map;retrySlot='checkout:${api.origin.origin}:${me['id']}';final saved=await storage.read(key:retrySlot!);if(saved!=null)pendingCheckout=Map<String,dynamic>.from(jsonDecode(saved) as Map);}if(mounted)setState(()=>data=result);}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -62,6 +66,7 @@ class _CustomerPageState extends State<CustomerPage>{
     if(busy)return;
     setState(()=>busy=true);
     try{
+      if(retrySlot==null)throw Exception('Account verification required. Refresh cart.');
       if(pendingCheckout==null){
         final addresses=_rows(await api.request('/api/addresses'));
         final options=await api.request('/api/checkout/options') as Map;
@@ -79,17 +84,24 @@ class _CustomerPageState extends State<CustomerPage>{
         Map quote={};
         if(v['fulfillment']=='delivery'){
           final a=addresses.firstWhere((a)=>a['id']==addressId);
-          quote=await api.request('/api/delivery/${Uri.encodeComponent(a['PostalCode'].toString())}?${Uri(queryParameters:{'city':a['City'].toString()}).query}') as Map;
+          quote=await api.request('/api/delivery/${Uri.encodeComponent((a['postal_code']??a['PostalCode']).toString())}?${Uri(queryParameters:{'city':(a['city']??a['City']).toString()}).query}') as Map;
         }
         final subtotal=_rows(data is Map?data['items']:null).fold<num>(0,(a,x)=>a+(x['subtotal_paise'] as num? ?? 0));
+        if(v['fulfillment']=='delivery'&&(quote['serviceable']!=true||subtotal<(quote['minimum_order_paise'] as num? ?? 0)||quote['charge_paise'] is! num))throw Exception('Delivery unavailable or minimum order not met.');
+        final fee=v['fulfillment']=='pickup'||((quote['free_delivery_above_paise'] as num? ?? 0)>0&&subtotal>=(quote['free_delivery_above_paise'] as num))?0:quote['charge_paise'] as num;
+        final fixed=coupon['fixed_discount_paise'] as num? ?? 0;
+        final discount=subtotal<(coupon['minimum_subtotal_paise'] as num? ?? 0)?0:fixed>0?min(subtotal,fixed):(subtotal*(coupon['percent'] as num? ?? 0)/100).floor();
+        final total=subtotal-discount+fee;
         if(!mounted)return;
-        final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm order'),content:Text('Place order using ${v['method']} and ${v['fulfillment']}? Subtotal: ${_money(subtotal)}. Coupon discount: ${_money(coupon['discount_paise'])}. Delivery quote: ${_display(quote)}. Final price and availability are calculated by the server.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Place order'))]));
+        final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm order'),content:Text('Place order using ${v['method']} and ${v['fulfillment']}? Subtotal: ${_money(subtotal)}. Coupon discount: ${_money(discount)}. Delivery: ${_money(fee)}. Total: ${_money(total)}. Server recalculates at placement.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Place order'))]));
         if(confirm!=true||!mounted)return;
         final random=Random.secure();
         checkoutKey=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
         pendingCheckout={...v,'address_id':addressId??0,'idempotency_key':checkoutKey};
+        await storage.write(key:retrySlot!,value:jsonEncode(pendingCheckout));
       }
       final result=await api.request('/api/checkout',method:'POST',body:pendingCheckout) as Map;
+      await storage.delete(key:retrySlot!);
       pendingCheckout=null;checkoutKey=null;
       if(!mounted)return;
       await load();
