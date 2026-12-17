@@ -5,12 +5,19 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'customer_extras.dart';
 
+num checkoutDiscount(num subtotal,Map coupon){
+ if(subtotal<(coupon['minimum_subtotal_paise'] as num? ?? 0))return 0;
+ final fixed=coupon['fixed_discount_paise'] as num? ?? 0;
+ final percent=coupon['percent'] as num? ?? 0;
+ final value=fixed>0?fixed:percent>0?(subtotal*percent/100).floor():(coupon['discount_paise'] as num? ?? 0);
+ return value.clamp(0,subtotal);
+}
 String _money(dynamic v)=>'₹'+((v is num?v:0)/100).toStringAsFixed(2);
 List<Map<String,dynamic>> _rows(dynamic v)=>v is List?v.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList():[];
 Future<Map<String,dynamic>?> editFields(BuildContext context,String title,Map<String,String> fields) async {
   final controllers=fields.map((k,v)=>MapEntry(k,TextEditingController(text:v)));
   try{return await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-    for(final e in controllers.entries) Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:e.value,obscureText:e.key.contains('password'),decoration:InputDecoration(labelText:e.key.replaceAll('_',' ')))),
+    for(final e in controllers.entries) Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:e.value,obscureText:e.key.contains('password'),autocorrect:!e.key.contains('password'),enableSuggestions:!e.key.contains('password'),decoration:InputDecoration(labelText:e.key.replaceAll('_',' ')))),
   ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,controllers.map((k,v)=>MapEntry(k,v.text))),child:const Text('Continue'))]));}
   finally{for(final c in controllers.values){c.dispose();}}
 }
@@ -38,7 +45,7 @@ class _CustomerPageState extends State<CustomerPage>{
   Future<void> load() async {
     if(!mounted)return;
     setState((){busy=true;error=null;});
-    try{final result=await api.request(paths[section]!);if(section=='Cart'){final me=await api.request('/api/auth/me') as Map;retrySlot='checkout:${api.origin.origin}:${me['id']}';final saved=await storage.read(key:retrySlot!);if(saved!=null)pendingCheckout=Map<String,dynamic>.from(jsonDecode(saved) as Map);}if(mounted)setState(()=>data=result);}
+    try{final result=await api.request(paths[section]!);if(section=='Cart'){final me=await api.request('/api/auth/me') as Map;if(me['id']==null)throw Exception('Account ID unavailable');retrySlot='checkout:${api.origin.origin}:${me['id']}';final saved=await storage.read(key:retrySlot!);if(saved!=null)pendingCheckout=Map<String,dynamic>.from(jsonDecode(saved) as Map);}if(mounted)setState(()=>data=result);}
     catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -89,7 +96,7 @@ class _CustomerPageState extends State<CustomerPage>{
         final subtotal=_rows(data is Map?data['items']:null).fold<num>(0,(a,x)=>a+(x['subtotal_paise'] as num? ?? 0));
         if(v['fulfillment']=='delivery'&&(quote['serviceable']!=true||subtotal<(quote['minimum_order_paise'] as num? ?? 0)||quote['charge_paise'] is! num))throw Exception('Delivery unavailable or minimum order not met.');
         final fee=v['fulfillment']=='pickup'||((quote['free_delivery_above_paise'] as num? ?? 0)>0&&subtotal>=(quote['free_delivery_above_paise'] as num))?0:quote['charge_paise'] as num;
-        final discount=coupon['discount_paise'] as num? ?? 0;
+        final discount=checkoutDiscount(subtotal,coupon);
         final total=subtotal-discount+fee;
         if(!mounted)return;
         final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Confirm order'),content:Text('Place order using ${v['method']} and ${v['fulfillment']}? Subtotal: ${_money(subtotal)}. Coupon discount: ${_money(discount)}. Delivery: ${_money(fee)}. Total: ${_money(total)}. Server recalculates at placement.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Place order'))]));
