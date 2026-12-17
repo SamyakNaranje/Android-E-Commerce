@@ -13,7 +13,8 @@ void main(){
   await tester.pumpWidget(const BeautyHub());
   expect(find.text('Beauty Hub'),findsWidgets);
   expect(find.text('Log in'),findsOneWidget);
-  await tester.scrollUntilVisible(find.text('Browse as guest'),100);
+  await tester.ensureVisible(find.text('Browse as guest'));
+  await tester.pump();
   expect(find.text('Browse as guest'),findsOneWidget);
   await tester.pumpWidget(const SizedBox());
  });

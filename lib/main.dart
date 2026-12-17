@@ -46,6 +46,13 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   BeautyApi? api;
   Map<String, dynamic>? user;
 
+  Future<void> checkConnection() async {
+    setState((){busy=true;error=null;});
+    BeautyApi? probe;
+    try{probe=BeautyApi(Uri.parse(server.text.trim()));await probe.checkBackend();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Backend and product catalog reachable')));}
+    catch(e){if(mounted)setState(()=>error=e is ApiException?e.message:'Connection failed. Check HTTPS backend URL.');}
+    finally{probe?.close();if(mounted)setState(()=>busy=false);}
+  }
   Future<void> signIn() async {
     setState(() { busy = true; error = null; });
     try {
@@ -117,6 +124,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
               const Text('Beauty Hub', textAlign: TextAlign.center, style: TextStyle(fontSize: 38, color: berry, fontFamily: 'serif')),
               const SizedBox(height: 24),
               TextField(controller: server, enabled: !busy && const String.fromEnvironment('API_ORIGIN').isEmpty, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'HTTPS server address')),
+              OutlinedButton(onPressed:busy?null:checkConnection,child:const Text('Test backend connection')),
               const SizedBox(height: 12),
               TextField(controller: identifier, enabled: !busy, decoration: const InputDecoration(labelText: 'Email, mobile number or staff username')),
               const SizedBox(height: 12),

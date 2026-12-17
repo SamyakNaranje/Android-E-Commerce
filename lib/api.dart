@@ -77,6 +77,14 @@ class BeautyApi {
     }
     return response.bodyBytes;
   }
+  Future<void> checkBackend() async {
+    checkSession();
+    final req=http.Request('GET',origin.resolve('/health'))..followRedirects=false;
+    final response=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:15))).timeout(const Duration(seconds:15));
+    if(response.statusCode!=200)throw ApiException(response.statusCode,'Backend health check failed');
+    final catalog=await request('/api/products?page=1&page_size=1');
+    if(catalog is! Map||catalog['items'] is! List)throw const ApiException(502,'Unexpected catalog response');
+  }
   Future<Map<String, dynamic>> login(String identifier, String password) async {
     await request('/api/auth/login', method: 'POST', body: {'email': identifier, 'password': password});
     return Map<String, dynamic>.from(await request('/api/auth/me') as Map);

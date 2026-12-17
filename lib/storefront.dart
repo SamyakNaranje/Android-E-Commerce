@@ -142,7 +142,7 @@ class _StorefrontState extends State<Storefront> {
     if(loading)const Center(child:CircularProgressIndicator()) else if(error!=null)Column(children:[Text(error!),TextButton(onPressed:()=>refresh(),child:const Text('Retry'))]) else ...[
       Text('$total products'),
       if(products.isEmpty)const Text('No products match. Try another search or category.'),
-      GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:products.length,gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,mainAxisExtent:310,crossAxisSpacing:6,mainAxisSpacing:6),itemBuilder:(_,i)=>card(products[i])),
+      GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),itemCount:products.length,gridDelegate:SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:MediaQuery.sizeOf(context).width<360?340:240,mainAxisExtent:340*MediaQuery.textScalerOf(context).scale(1).clamp(1.0,1.6).toDouble(),crossAxisSpacing:6,mainAxisSpacing:6),itemBuilder:(_,i)=>card(products[i])),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[TextButton(onPressed:page>1?()=>refresh(page-1):null,child:const Text('Previous')),Text('Page $page'),TextButton(onPressed:page*12<total?()=>refresh(page+1):null,child:const Text('Next'))]),
     ],
     const Center(child:Text('Beauty Hub · Wardha, Maharashtra')),
