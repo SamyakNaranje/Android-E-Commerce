@@ -1,0 +1,65 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+class BeautyApi {
+  BeautyApi(this.origin, {http.Client? client}) : _client = client ?? http.Client() {
+    if (origin.scheme != 'https' || origin.host.isEmpty || origin.userInfo.isNotEmpty ||
+        origin.path.isNotEmpty && origin.path != '/' || origin.hasQuery || origin.hasFragment) {
+      throw ArgumentError('Use an HTTPS server origin');
+    }
+  }
+  final Uri origin;
+  final http.Client _client;
+  String? _session;
+  DateTime? idleUntil;
+
+  Future<dynamic> request(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
+    if (!path.startsWith('/api/') || path.startsWith('//')) {
+      throw ArgumentError('Invalid API path');
+    }
+    final uri = origin.resolve(path);
+    if (uri.origin != origin.origin) throw ArgumentError('Invalid API origin');
+    final req = http.Request(method, uri)..followRedirects = false;
+    req.headers['Accept'] = 'application/json';
+    req.headers['Origin'] = origin.origin;
+    if (_session != null) req.headers['Cookie'] = 'session=$_session';
+    if (body != null) {
+      req.headers['Content-Type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    final response = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 20))).timeout(const Duration(seconds: 20));
+    final cookie = response.headers['set-cookie'];
+    if (cookie != null) {
+      final match = RegExp(r'(?:^|,\s*)session=([^;]*)').firstMatch(cookie);
+      if (match != null) _session = match.group(1)!.isEmpty ? null : match.group(1);
+    }
+    final deadline = int.tryParse(response.headers['x-session-idle-until'] ?? '');
+    if (deadline != null) idleUntil = DateTime.fromMillisecondsSinceEpoch(deadline);
+    if (response.statusCode == 401) { _session = null; idleUntil = null; }
+    dynamic data;
+    if (response.body.isNotEmpty) {
+      try { data = jsonDecode(utf8.decode(response.bodyBytes)); } on FormatException { data = null; }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, data is Map ? (data['error'] ?? 'Request failed').toString() : 'Request failed');
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> login(String identifier, String password) async {
+    await request('/api/auth/login', method: 'POST', body: {'email': identifier, 'password': password});
+    return Map<String, dynamic>.from(await request('/api/auth/me') as Map);
+  }
+  Future<void> logout() async {
+    try { await request('/api/auth/logout', method: 'POST'); }
+    finally { _session = null; idleUntil = null; }
+  }
+  void close() { _session = null; _client.close(); }
+}
+class ApiException implements Exception {
+  const ApiException(this.status, this.message);
+  final int status;
+  final String message;
+  @override
+  String toString() => message;
+}

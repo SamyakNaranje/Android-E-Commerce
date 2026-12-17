@@ -1,0 +1,89 @@
+import 'package:flutter/material.dart';
+import 'api.dart';
+
+void main() => runApp(const BeautyHub());
+const berry = Color(0xff762941);
+const paper = Color(0xfffffbf9);
+const ink = Color(0xff302125);
+const blush = Color(0xfff9e8e7);
+
+class BeautyHub extends StatelessWidget {
+  const BeautyHub({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Beauty Hub', debugShowCheckedModeBanner: false,
+    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: berry, primary: berry, surface: paper),
+      scaffoldBackgroundColor: paper, useMaterial3: true,
+      inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
+      textTheme: const TextTheme(bodyMedium: TextStyle(color: ink))),
+    home: const LoginPage(),
+  );
+}
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+class _LoginPageState extends State<LoginPage> {
+  final server = TextEditingController(text: const String.fromEnvironment('API_ORIGIN'));
+  final identifier = TextEditingController();
+  final password = TextEditingController();
+  bool busy = false;
+  String? error;
+  BeautyApi? api;
+  Map<String, dynamic>? user;
+
+  Future<void> signIn() async {
+    setState(() { busy = true; error = null; });
+    try {
+      api?.close();
+      api = BeautyApi(Uri.parse(server.text.trim()));
+      final result = await api!.login(identifier.text.trim(), password.text);
+      if (!mounted) return;
+      password.clear();
+      setState(() => user = result);
+    } catch (e) {
+      if (mounted) setState(() => error = e is ApiException ? e.message : 'Unable to connect. Check the HTTPS server address.');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> signOut() async {
+    setState(() => busy = true);
+    try { await api?.logout(); } catch (_) {}
+    if (mounted) setState(() { user = null; busy = false; });
+  }
+  @override
+  void dispose() { server.dispose(); identifier.dispose(); password.dispose(); api?.close(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final role = user?['role']?.toString();
+    return Scaffold(appBar: AppBar(title: const Text('Beauty Hub'), backgroundColor: blush),
+      body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (user == null) ...[
+              const Text('Welcome to', textAlign: TextAlign.center),
+              const Text('Beauty Hub', textAlign: TextAlign.center, style: TextStyle(fontSize: 38, color: berry, fontFamily: 'serif')),
+              const SizedBox(height: 24),
+              TextField(controller: server, enabled: !busy, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'HTTPS server address')),
+              const SizedBox(height: 12),
+              TextField(controller: identifier, enabled: !busy, decoration: const InputDecoration(labelText: 'Email, mobile number or staff username')),
+              const SizedBox(height: 12),
+              TextField(controller: password, enabled: !busy, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+              const SizedBox(height: 16),
+              if (error != null) Text(error!, style: const TextStyle(color: berry)),
+              FilledButton(onPressed: busy ? null : signIn, child: Text(busy ? 'Connecting…' : 'Log in')),
+            ] else ...[
+              Text('Welcome, ${user?['name'] ?? ''}', style: const TextStyle(fontSize: 26, color: berry)),
+              Text(switch (role) {'admin' => 'Admin dashboard', 'delivery_executive' => 'Delivery executive dashboard', 'customer' => 'Customer dashboard', _ => 'Account'}),
+              const Text('Module screens will be implemented in subsequent phases.'),
+              OutlinedButton(onPressed: busy ? null : signOut, child: const Text('Log out')),
+            ],
+          ],
+        )),
+      ))),
+    );
+  }
+}
