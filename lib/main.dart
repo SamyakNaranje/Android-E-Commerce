@@ -4,6 +4,7 @@ import 'storefront.dart';
 import 'customer.dart';
 import 'guest_cart.dart';
 import 'admin.dart';
+import 'delivery.dart';
 
 void main() => runApp(const BeautyHub());
 const berry = Color(0xff762941);
@@ -90,6 +91,8 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final role = user?['role']?.toString();
+    if (guest && api != null) return Storefront(api:api!,guest:true,onAccount:()async{if(mounted)setState(()=>guest=false);});
+    if (role == 'delivery_executive' && api != null) return DeliveryHome(api:api!,onLogout:signOut);
     if (role == 'admin' && api != null) return AdminHome(api:api!,onLogout:signOut);
     if (role == 'customer' && api != null) {
       return Storefront(api: api!, onAccount: signOut);
@@ -111,6 +114,8 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 16),
               if (error != null) Text(error!, style: const TextStyle(color: berry)),
               FilledButton(onPressed: busy ? null : signIn, child: Text(busy ? 'Connecting…' : 'Log in')),
+              TextButton(onPressed:busy?null:(){try{api?.close();api=BeautyApi(Uri.parse(server.text.trim()));setState(()=>guest=true);}catch(e){setState(()=>error=e.toString());}},child:const Text('Browse as guest')),
+              TextButton(onPressed:busy?null:resetFromLink,child:const Text('Use received reset link')),
               TextButton(onPressed:busy?null:()=>authForm(true),child:const Text('Create an account')),
               TextButton(onPressed:busy?null:()=>authForm(false),child:const Text('Forgot password?')),
             ] else ...[
