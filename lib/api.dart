@@ -12,13 +12,18 @@ class BeautyApi {
   final http.Client _client;
   String? _session;
   DateTime? idleUntil;
+  void Function()? onExpired;
+  bool _closed=false;
+  void invalidate(){final hadSession=_session!=null;_session=null;idleUntil=null;if(hadSession)onExpired?.call();}
+  void checkSession(){if(_closed)throw StateError('Client closed');if(idleUntil?.isBefore(DateTime.now())==true){invalidate();throw const ApiException(401,'Session expired');}}
 
   Future<dynamic> request(String path, {String method = 'GET', Map<String, dynamic>? body}) async {
+    checkSession();
     if (!path.startsWith('/api/') || path.startsWith('//')) {
       throw ArgumentError('Invalid API path');
     }
     final uri = origin.resolve(path);
-    if (uri.origin != origin.origin) throw ArgumentError('Invalid API origin');
+    if (uri.origin != origin.origin || !uri.path.startsWith('/api/') || uri.hasFragment) throw ArgumentError('Invalid API origin');
     final req = http.Request(method, uri)..followRedirects = false;
     req.headers['Accept'] = 'application/json';
     req.headers['Origin'] = origin.origin;
@@ -28,6 +33,7 @@ class BeautyApi {
       req.body = jsonEncode(body);
     }
     final response = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 20))).timeout(const Duration(seconds: 20));
+    if(_closed)throw StateError('Client closed');
     final cookie = response.headers['set-cookie'];
     if (cookie != null) {
       final match = RegExp(r'(?:^|,\s*)session=([^;]*)').firstMatch(cookie);
@@ -35,7 +41,7 @@ class BeautyApi {
     }
     final deadline = int.tryParse(response.headers['x-session-idle-until'] ?? '');
     if (deadline != null) idleUntil = DateTime.fromMillisecondsSinceEpoch(deadline);
-    if (response.statusCode == 401) { _session = null; idleUntil = null; }
+    if (response.statusCode == 401) invalidate();
     dynamic data;
     if (response.body.isNotEmpty) {
       try { data = jsonDecode(utf8.decode(response.bodyBytes)); } on FormatException { data = null; }
@@ -47,21 +53,25 @@ class BeautyApi {
   }
 
   Future<List<int>> adminCsv(String report,{int days=30}) async {
+    checkSession();
     if(!['sales','orders'].contains(report))throw ArgumentError('Invalid report');
     final uri=origin.resolve('/api/admin/reports/$report.csv').replace(queryParameters:report=='sales'?{'days':'$days'}:null);
     final req=http.Request('GET',uri)..followRedirects=false;
     req.headers.addAll({'Accept':'text/csv','Origin':origin.origin,if(_session!=null)'Cookie':'session=$_session'});
     final response=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:20))).timeout(const Duration(seconds:20));
+    if(response.statusCode==401)invalidate();
     if(response.statusCode!=200||!(response.headers['content-type']??'').startsWith('text/csv'))throw const ApiException(400,'CSV export unavailable');
     return response.bodyBytes;
   }
   Future<List<int>> invoicePdf(int id) async {
+    checkSession();
     final req = http.Request('GET',origin.resolve('/api/orders/$id/invoice'))..followRedirects=false;
     req.headers.addAll({
       'Accept':'application/pdf', 'Origin':origin.origin,
       if(_session!=null)'Cookie':'session=$_session',
     });
     final response=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:20))).timeout(const Duration(seconds:20));
+    if(response.statusCode==401)invalidate();
     if(response.statusCode!=200 || !(response.headers['content-type']??'').startsWith('application/pdf')) {
       throw const ApiException(400,'Invoice PDF unavailable');
     }
@@ -75,7 +85,7 @@ class BeautyApi {
     try { await request('/api/auth/logout', method: 'POST'); }
     finally { _session = null; idleUntil = null; }
   }
-  void close() { _session = null; _client.close(); }
+  void close() { _closed=true;onExpired=null;_session=null;idleUntil=null;_client.close(); }
 }
 class ApiException implements Exception {
   const ApiException(this.status, this.message);

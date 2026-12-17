@@ -27,6 +27,7 @@ jobs:
           s = p.read_text()
           s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
           s = s.replace('android:label="beauty_hub"', 'android:label="Beauty Hub"')
+          s = s.replace('<application', '<application android:allowBackup="false" android:usesCleartextTraffic="false"', 1)
           p.write_text(s)
           PY
       - name: Remove generated sample test and use project analysis settings

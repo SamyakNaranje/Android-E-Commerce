@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'storefront.dart';
@@ -30,7 +31,12 @@ class LoginPage extends StatefulWidget {
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
+  Timer? sessionTimer;
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);sessionTimer=Timer.periodic(const Duration(seconds:5),(_){if(user!=null){try{api?.checkSession();}catch(_){}}});}
+  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&user!=null)validateSession();}
+  Future<void> validateSession() async {final current=api;try{final result=await current?.request('/api/auth/me') as Map;if(mounted&&identical(current,api)&&result['role']!=user?['role'])expire();}catch(e){if(e is ApiException&&e.status==401&&identical(current,api))expire();}}
+  void expire(){if(!mounted)return;api?.close();api=null;Navigator.of(context).popUntil((route)=>route.isFirst);setState((){user=null;guest=false;busy=false;password.clear();error='Session expired. Please sign in again.';});}
   final server = TextEditingController(text: const String.fromEnvironment('API_ORIGIN'));
   final identifier = TextEditingController();
   final password = TextEditingController();
@@ -45,13 +51,16 @@ class _LoginPageState extends State<LoginPage> {
     try {
       api?.close();
       api = BeautyApi(Uri.parse(server.text.trim()));
+      api!.onExpired=expire;
       final result = await api!.login(identifier.text.trim(), password.text);
       if (!mounted) return;
+      if(!['customer','admin','delivery_executive'].contains(result['role'])){api?.close();throw const ApiException(403,'Unsupported account role');}
       if(result['role']=='customer') await GuestCart(api!).merge(result['id'].toString());
       if(!mounted)return;
       password.clear();
       setState(() {user = result;guest=false;});
     } catch (e) {
+      api?.close();password.clear();
       if (mounted) setState(() => error = e is ApiException ? e.message : 'Unable to connect. Check the HTTPS server address.');
     } finally { if (mounted) setState(() => busy = false); }
   }
@@ -83,10 +92,11 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> signOut() async {
     setState(() => busy = true);
     try { await api?.logout(); } catch (_) {}
+    api?.close();api=null;password.clear();
     if (mounted) setState(() { user = null; busy = false; });
   }
   @override
-  void dispose() { server.dispose(); identifier.dispose(); password.dispose(); api?.close(); super.dispose(); }
+  void dispose() { sessionTimer?.cancel();WidgetsBinding.instance.removeObserver(this);server.dispose(); identifier.dispose(); password.dispose(); api?.close(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
@@ -106,11 +116,11 @@ class _LoginPageState extends State<LoginPage> {
               const Text('Welcome to', textAlign: TextAlign.center),
               const Text('Beauty Hub', textAlign: TextAlign.center, style: TextStyle(fontSize: 38, color: berry, fontFamily: 'serif')),
               const SizedBox(height: 24),
-              TextField(controller: server, enabled: !busy, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'HTTPS server address')),
+              TextField(controller: server, enabled: !busy && const String.fromEnvironment('API_ORIGIN').isEmpty, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'HTTPS server address')),
               const SizedBox(height: 12),
               TextField(controller: identifier, enabled: !busy, decoration: const InputDecoration(labelText: 'Email, mobile number or staff username')),
               const SizedBox(height: 12),
-              TextField(controller: password, enabled: !busy, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+              TextField(controller: password, enabled: !busy, obscureText: true, autocorrect:false, enableSuggestions:false, decoration: const InputDecoration(labelText: 'Password')),
               const SizedBox(height: 16),
               if (error != null) Text(error!, style: const TextStyle(color: berry)),
               FilledButton(onPressed: busy ? null : signIn, child: Text(busy ? 'Connecting…' : 'Log in')),
